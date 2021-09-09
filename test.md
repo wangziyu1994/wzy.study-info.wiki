@@ -1,0 +1,1007 @@
+#一、Java类加载
+
+##A，JVM类加载过程
+
+1.java 命令调用JDK c++ c代码，启动JVM
+
+2.c++代码 创建BootStrapClassLoader 
+
+3.BootStrapClassLoader 加载 java的Launcher类，创建Launcher对象。
+
+4.Laucher 对象 加载ExtClassLoader ，以及AppClassLoaer 并且设置App的parent为Ext 其他继承ClassLoader的类的parent都为App
+
+5.类加载器加载完成之后，laucher会调用getClassLoader 也就是AppClassLoader。AppClassLoader会调用自己的loadClass方法  加载main方法所在的类，
+
+6.加载main方法所在类完成之后，JVM会调用程序的Main方法。
+
+7.main方法运行结束，JVM销毁。
+
+
+
+## B，ClassLoader loadClass方法详解
+
+1.加载
+
+将class文件由磁盘记载到内存，生成代表这个类的Class对象。
+
+2.验证
+
+校验class文件格式的规范，看是否能被解析。
+
+3.准备
+
+给类的静态变量分配内存，并赋予默认值
+
+4.解析
+
+将符号引用替换为静态引用，将静态方法的符号引用 替换为指向该方法的内存指针。也叫静态链接。
+
+**符号引用：java编译器 将java源码编译为class 假设引用到别的类或者别的类的方法，编译之后，直接用一个字面量代替，之后，通过这个字面量，能正确找到在内存中的直接引用即可**
+
+5.初始化
+
+对类的静态变量初始化为指定值，并且执行静态代码块。
+
+
+
+## C, 类加载的双亲委派机制
+
+
+
+1.调用底层类加载器的 loadClass方法。ClassLoader的loadClass方法，先会从当前类加载器已加载的类集合中去检索是否有该类。如果有，直接返回，如果没有。
+
+2.如果没有，继续往上一级类加载器已加载的类集合中查找，如果一直找不到直至BootStrapClassLoader.也找不到。
+
+3.开始用BootClassLoader 调用类加载的finalClass方法 从自己的类路径开始加载，如果找到，直接返回。
+
+4.如果没有找到，依次用下一级类加载器加载。如果最终找不到，抛出ClassNotFound异常。
+
+
+
+**为什么要设计双亲委派机制？**
+
+1.考虑安全。沙箱机制防止核心类库被 别人恶意替代。
+
+2.防止类被重复加载，提升效率。保证加载类的唯一性。
+
+
+
+
+
+**<font color='yellow' >同一个JVM内，两个相同包名和类名的类对象可以共存，因为他们的类加载器可以不一 样，所以看两个类对象是否是同一个，除了看类的包名和类名是否都相同之外，还需要他们的类 加载器也是同一个才能认为他们是同一个。</font>**
+
+
+
+
+
+
+
+# 二、对象的创建
+
+## A，对象的创建过程
+
+1.类检查
+
+判断常量池是否有这个类的符号引用，以及这个类是否被加载。解析。初始化。如果没有执行相应的类加载过程
+
+
+
+2.分配内存
+
+类检查确定对象需要分配的内存。从堆上划分一块内存给对象。
+
+**问题**
+
+1.如果划分内存？
+
+指针碰撞，直接往空闲空间移动相应的位移 ，如果堆不规整，那么就无法分配。
+
+空闲列表：将所有空闲空间记录到一个列表。按列表分配空间
+
+
+
+2.并发情况下，如何防止内存区域的并发冲突。
+
+1.CAS分配
+
+2.TLAB 堆上，每个线程预先分配一块自己 的专属内存。只存放属于当前线程执行过程中的对象。
+
+
+
+
+
+3.初始化
+
+将对象的属性分配为初始值。
+
+
+
+
+
+4.设置对象头
+
+给对象头填充值，如对象的类型指针，分代年龄。是否偏向锁。锁状态，对象的hashCode
+
+
+
+5.执行<init>方法
+
+赋予对象属性指定的值。
+
+
+
+
+
+## B，对象在栈上分配
+
+###1.逃逸分析。
+
+JVM开启进行逃逸分析的参数后 -DoEscapeAnalysis 之后，JVM对对象的作用域范围确定，并且只在当前方法被引用的对象，会判断该对象没有逃逸。会将此对象进行标量替换。让其在栈上分配空间。随着方法的结束，销毁对象。
+
+
+
+
+
+###2.标量替换
+
+JVM开启标量替换的参数之后 -XX:+EliminateAllocations ，JVM会将未进行逃逸的对象的属性拆分，拆成一个个基本数据类型，存放在栈上。解决因为栈上没有连续大空间存放一个完整的对象的问题。
+
+
+
+<font color='yellow'>对象在栈上分配空间依赖 逃逸分析，标量替换。</font>
+
+
+
+## C，转移到老年代的对象
+
+### 1.大对象提前进入老年代
+
+-XX:PretenureSizeThreshold
+
+**为什么要这样**
+
+大对象直接放入老年代 避免因为大对象复制 而浪费很多的时间。
+
+
+
+
+
+### 2.长期存活的对象进入老年代。
+
+-XX:MaxTenuringThreshold
+
+当一个对象经历过一次YGC仍然存活，并且仍然放置在survior区域，他的分代年龄将+1  对象头里的4为bit，最大15.
+
+当年龄超过设定的指定阈值，那么这样的对象移动到老年代。
+
+
+
+
+
+### 3.对象的动态年龄判断
+
+-XX:TargetSurvivorRatio
+
+如果年龄1 年2------年龄n的对象总和超过了设定的参数比例，那么大于年龄n的其余对象，会直接进入老年代。
+
+其实希望大于等于年龄n的剩余对象是长期存活的对象。
+
+
+
+
+
+### 4.老年代的动态担保机制
+
+“-XX:-HandlePromotionFailure
+
+1.每次minorGC之前，JVM都会统计老年代可用空间的大小。还会统计每次MinorGC进入老年代对象的平均大小。
+
+2.如果有这个参数，那么JVM在MinorGC之前比对 进入老年代对象的平均大小 和 老年代的可用空间大小。如果大于，那么触发FGC ，如果没设置，也FGC。如果FGC后仍大于，那么发生OOM。
+
+3.如果设置了参数或者小于，那么会进行MinorGC.如果Minor后仍然大于，那么触发FGC。
+
+
+
+
+
+## D.如何判断一个类是无用的类？
+
+1.该类的所有实例被回收。
+
+2.加载该类的ClassLoader被回收。
+
+3.该类对象的Class对象没有在任何地方被引用。
+
+
+
+ 
+
+
+
+#三、Class文件结构
+
+1. Class文件结构
+	1.1 魔数 表明Class文件类型
+	1.2 版本号 主版本号 次版本号
+	1.3 常量池长度
+	1.4 常量池 [相关资料连接](https://www.jianshu.com/p/68520593b999 "")
+	1.5 access_flag
+	1.6 interface
+	1.7 method 里面有code 里面具体的内容指向常量池 例如一些机器指令  
+
+```java 
+aload_0//等等
+```
+
+2. 常量池<br/>
+	2.1 tag 表明是什么数据类型的  
+	2.2 cp_info里面具体的结构 里面有utf-8(存储所有字符串) info method-info 字符串二进制存储等等一堆数值
+3. Class文件加载机制<br/>
+	3.1 四种类加载器 BootClassLoader ExtClassLoader AppClassLoader CustomClassLoader<br/>
+	3.1.1 BootClassLoader 负责加载jre-home lib下的核心Class  
+	3.1.2 ExtClassLoader 负责加载 jre-home lib ext下的Class
+	3.1.3 AppClassLoader 负责加载ClassPath下的Class  
+	3.1.4 CustomClassLoader 自定义加载指定路径下的Class  
+	3.2 Class的加载机制双亲委派机制    
+
+```java
+//Launcher 先初始化一个ExtClassLoader 
+ var1 = Launcher.ExtClassLoader.getExtClassLoader();
+   return new Launcher.ExtClassLoader(var0);
+//调用ClassLoader的构造器 将parent初始化为null;
+    super(getExtURLs(var1), (ClassLoader)null, Launcher.factory);
+        this.parent = parent;
+//Launcher 接着会初始化一个AppClassLoader 重点也让ClassLoader的所有loader变为AppClassLoader
+  this.loader = Launcher.AppClassLoader.getAppClassLoader(var1);
+//这里的var0就是上面的ExtClassLoader,因此AppClassLoader的pareent就是ExtClassLoader
+  return new Launcher.AppClassLoader(var1x, var0);
+//自定义ClassLoader会继承ClassLoader 如果不指定parent的话，会默认使用AppClassLoader
+ protected ClassLoader() {
+        this(checkCreateClassLoader(), getSystemClassLoader());
+    }
+ public static ClassLoader getSystemClassLoader() {
+        initSystemClassLoader();
+        if (scl == null) {
+            return null;
+        }
+        SecurityManager sm = System.getSecurityManager();
+        if (sm != null) {
+            checkClassLoaderPermission(scl, Reflection.getCallerClass());
+        }
+        return scl;
+    }
+initSystemClassLoader();//方法里，这里的l就是Laucher 而Laucher的ClassLoader在初始化AppClassLoader时就已经设置了为App
+  scl = l.getClassLoader();
+
+
+
+
+//AppClassLoader重写了ClassLoader的loadClass()方法
+ Class var5 = this.findLoadedClass(var1);//ClassLoader父类的方法 查找该层加载器缓存是否存在该类
+ this.resolveClass(var5);//var5不为null直接返回
+ return super.loadClass(var1, var2);//var5为null,/继续调用ClassLoader的loadClass()方法
+//下面的方法来自ClassLoader 是双亲委派模式加载的核心
+ Class<?> c = findLoadedClass(name);//再一次缓存中查找
+//这里的parent指代该层类加载器的上层加载器,最顶层的的为BootStrapClassLoader由C++实现JAVA中为Null
+  if (parent != null) {
+//继续调用ClassLoader的loadClass()方法（递归）注意这里会catch(ClassNotFoundException)所以上层类加载器未加载到类，不会抛出异常.
+                        c = parent.loadClass(name, false);
+                    } else {
+//上级类加载器为null 从BootStrapClassLoader 缓存中查找
+                        c = findBootstrapClassOrNull(name);
+                    }
+//如果查到最顶层还未查到的话，则从最顶层即BootStrapClassStrap开始，依次调用findClass方法
+   c = findClass(name);
+     return defineClass(name, res);
+//可以从指定文件,读取Class文件到内存
+ protected final Class<?> defineClass(String name,
+                                         byte[] b, int off, int len,
+                                         CodeSource cs)
+    {
+        return defineClass(name, b, off, len, getProtectionDomain(cs));
+    }
+//注意上面的findClass()方法一旦加载到Class则立即返回Class对象，不在向下继续寻找，如果最下层依然找不到，则抛出ClassNotFound异常.
+```
+
+***
+
+4.  JVM的执行模式
+	4.1 纯编译模式 -Xcomp   JVM启动过程中将所有Class文件用JIT解释成机器码
+	4.2 纯解释模式 -Xint     JVM运行过程中如果发现有需要调用某Class，再用JIT进行解释
+	4.3 混合模式   -Xmixed     对某些Class启动过程中解释，对某些Class用到时再用JIT解释
+	-XX:CompileThreshold = 10000   
+
+	****
+
+5.  JVM的硬件基础知识
+	5.1  CPU的伪共享问题  
+	  5.1.1 CPU读取内存中的数据时,是按固定大小读的，每次读64byte  
+
+	  5.1.2 当主内存的某一块部分被多个CPU同时读取,或写入时，CPU会通过缓存一致性协议，保持数据的同步性。  
+	  5.1.3 使用缓存行对齐,将数据存储在主内存不同的块中.可以提高效率.    
+
+	
+
+	5.2 CPU对指令的重排序问题  
+	  5.2.1  如果两条指令没有依赖关系,前一条指令如果耗时较长，那么CPU可能等待前一条指令，选择继续执行第二条指令
+
+	
+
+	5.3 CPU的内存屏障   
+	 5.3.1 lfence 读屏障,在此屏障之前的读操作必须完成,才会让其他CPU读操作通过  
+
+	 5.3.2 sfence 写屏障,在此屏障之前的写操作必须完成，才会让其他CPU写操作通过  
+	 5.3.3 mfence 读写屏障,在此屏障之前的读写操作必须完成,才会让其他CPU读写操作通过   
+
+	5.4 JVM的内存屏障  
+
+	 5.4.1 loadloadBarrier
+
+	 5.4.2 loadstoreBarrier 
+
+	 5.4.3 storestoreBarrier 
+
+	 5.4.4 storeloadBarrier   
+
+	
+
+	5.5 votaile的实现细节
+
+	  5.5.1 字节码层面:
+
+	  5.5.2 JVM层面:读写屏障
+
+	> StoreStoreBarrier
+	>
+	> volatile 写操作
+
+>StoreLoadBarrier
+
+    > LoadLoadBarrier
+    >
+    > volatile 读操作
+
+>LoadStoreBarrier
+>
+>
+
+      5.5.3 OS/硬件层面  window:lock指令/CPU MESI协议
+
+
+​    
+
+​       5.6 使用JavaAgent测试Object的大小
+
+
+
+​           5.6.1 观察虚拟机配置 java-XX:+PrintCommandLineFlags    -version
+
+
+
+​           5.6.2 普通对象 
+
+​           a,对象头:8byte   
+
+​            a1. markword 原始数据
+
+​            a2. ClassPointer指针 -XX:+UseCompressedClassPointers 为4字节 不开启为8字节    
+
+​             b,实例数据:基本数据
+
+​             引用数据（ -XX:+UseCompressedOops 为4字节 不开启为8字节 Oops Ordinary Object Pointers ）
+
+​           c,padding 补齐8的倍数
+
+​          
+
+
+
+​          5.6.3 数组对象  
+
+​           a,对象头:8byte   
+
+​             a1. markword 原始数据
+
+​             a2. ClassPointer指针 -XX:+UseCompressedClassPointers 为4字节 不开启为8字节    
+
+​             a3.数组长度
+
+​             b,实例数据:基本数据
+
+​             引用数据（ -XX:+UseCompressedOops 为4字节 不开启为8字节 Oops Ordinary Object Pointers ）
+
+​           c,padding 补齐8的倍数 
+
+​       5.6.4 Hotspot  64位压缩原则
+
+1. 4G以下，直接砍掉高32位
+2. 4G - 32G，默认开启内存压缩 ClassPointers Oops
+3. 32G，压缩无效，使用64位 内存并不是越大越好
+
+​       
+
+​     5.7 什么是JavaAgent
+
+   在JAVA进程运行前对Class进行拦截的一个Java进程
+
+
+
+​     5.8 对象头markword的组成
+
+[markword组成]:(https://www.cnblogs.com/paddix/p/5405678.html "markword""
+
+无锁态         hashCode()    0     01  
+
+偏向锁         线程ID             1     01        
+
+注:如果调用过hashCode方法则不能进入偏向锁，已经进入偏向锁的，调用hashCode（）方法会撤销偏向锁，升级为轻量级锁，重量级锁.(因为存贮hashCode的地方会被线程ID覆盖，导致两次调用hashCode不一致,轻量级锁会将hashCode存贮在线程栈中保留指针指向)
+
+https://blog.csdn.net/Saintyyu/article/details/108295657
+
+轻量级锁     当前线程的栈帧存贮markword的指针                         无   00
+
+重量级锁      当前线程的栈帧存贮markword的指针                         无    01
+
+
+
+
+
+
+
+
+
+
+
+#五、JAVA运行时数据区
+
+6.1指令集分类 寄存器和栈   JAVA基于栈 
+
+6.2JVM  PC 程序计数器 记录指令的位置
+
+
+
+6.3 JVM RunTime DataSpace  分类
+
+6.3.1 JVM Stack
+
+  6.3.1.1 method space :
+
+ 1.8之前 perim space :指定固定大小，GC不清理  1.8之后 metaspace 不指定，默认物理内存最大，GC 清理
+
+  
+
+  6.3.1.2 Stack Frame 栈帧：
+
+  a,本地变量表
+
+  b,操作数栈
+
+  c,动态链接 DynmicLinking 
+
+  d, return address 方法返回值存放的地方  
+
+
+
+
+
+6.3.2 JVM Heap
+
+6.3.3 Directory Heap 直接访问硬件主内存 比如NIO模型
+
+6.3.3 C++ native method Stack
+
+ 
+
+6.3.4  int i=8;  i=i++;/int i=8;  i=++i;的栈内存操作指令
+
+int i=8;
+
+ bipush  8：  byte 8压到操作数栈当中去
+
+ istore_1： 将操作数栈顶的值弹出到本地变量表索引1的位置
+
+
+
+i=i++;
+
+iload_1： 将本地变量表索引位置1的变量再次压到操作数栈顶
+
+ iinc 1 by 1： 将本地变量表索引位置1的变量 加1
+
+istore_1： 将操作数栈顶的值再次弹出到本地变量表索引1的位置
+
+
+
+++i;
+
+iinc1 by 1： 将本地变量表索引位置1的变量 加1 变为9
+
+iload_1 ：将本地变量表索引位置1的变量再次压到操作数栈顶的值  此时操作数栈顶的值为9
+
+istore_1： 将操作数栈顶的值再次弹出到本地变量表索引1的位置
+
+
+
+i=i+1;
+
+iload_1：将本地变量表索引1位置的值压入操作数栈顶
+iconst_1：将1压到操作数栈顶
+iadd  ：将操作数栈的值弹出相加，在压入操作数栈
+istore_1 将操作数栈顶的值弹出到本地变量表1的位置
+
+
+
+6.3.5 JVM常用字节码指令
+
+注意：JVM中 int 类型数值，根据 取值范围将 入栈的 **字节码指令** 就分为4类：
+
+取值 **-1~5** 采用 `iconst` 指令；
+
+取值 **-128~127** 采用 `bipush` 指令；
+
+取值 **-32768~32767** 采用 `sipush`指令；
+
+取值 **-2147483648~2147483647** 采用 `ldc` 指令。
+
+
+
+a,store
+
+b,load
+
+c,pop
+
+d,mul
+
+e,sub
+
+f,invoke
+
+invokeStatic  静态方法
+
+invokeVirtual 实例方法
+
+invokeInterface
+
+invokeSpecial  可以直接定位，不需要多态的方法 private 方法 ， 构造方法 
+
+invokeDynamic  JVM最难的指令 lambda表达式或者反射或者其他动态语言scala kotlin，或者CGLib ASM，动态产生的class，会用到的指令 
+
+
+
+
+
+
+
+#六. 垃圾回收算法
+
+## A. 引用计数法
+
+无法解决对象的循环依赖问题 对象被引用就加1
+
+##B. 根可达算法：
+
+规定rootObject: 
+
+1. 方法栈中的本地变量表的变量。
+
+2. 运行常量池中的变量。
+
+3. 本地native方法的变量
+
+4. metaspace中的静态变量
+
+
+
+
+
+## C.回收垃圾对象的算法
+
+1. 标记清除法 将有用对象，垃圾对象标记区分。删除垃圾对象。
+
+2. 复制法  将有用对象标记。复制到新内存块。删除旧内存块.
+
+3. 标记整理法 将有用对象，垃圾对象标记区分。删除垃圾对象。将有用对象整理放至到一边.
+
+
+
+
+
+## D. MinorGc过程
+
+**eden,survior1 ,survior2   8:1:1**
+
+1. 当触发MinorGC时,会将edon有用的对象复制到s1当中去,清空edon区。
+
+2. 当再次触发MinorGC时,会将edon有用的对象和s1有用的对象一起复制到s2当中去，清空edon区 s1. 如此循环交换往复。
+
+3. 当复制过程中s1或者s2满时,将所有有用对象放置老生代。
+
+
+
+
+
+##E. 老生代 存放来自于新生代的对象 在触发FGC事件时 会回收自身的无用对象
+
+将有用对象，垃圾对象标记区分。删除垃圾对象。将有用对象整理放至到一边.
+
+
+
+
+
+
+
+#七、垃圾回收算法
+
+
+
+##A,Serial
+
+Serial(JDK1.3.1以前):单线程清理垃圾对象，清理时发生stop the world 即所有的工作线程停止。清理过后在执行工作线程。
+
+1. Serial-正对新生代  使用复制法 
+2. SerialNo针对老年代  使用标记整理法 或者标记清除法(CMS的后背预案)
+3. 在用户的桌面应用场景中，可用内存一般不大（几十M至一两百M），可以在较短时间内完成垃圾收集（几十MS至一百多MS）,只要不频繁发生，这是可以接受的 
+4. 使用-XX:+UseSerialGC  显式使用
+
+
+
+##B.Parallel
+
+Parallel:多线程并行处理垃圾对象，清理时发生stop the world ,清理过后在执行工作线程。
+
+###1.ParallelOld（JDK1.6之后才出现） 针对老年代
+
+1.  JDK1.6及之后用来代替老年代的Serial Old收集器；特别是在Server模式，多CPU的情况下；这样在注重吞吐量以及CPU资源敏感的场景，就有了Parallel Scavenge加Parallel Old收集器的"给力"应用组合；
+2.  -XX:+UseParallelOldGC  老年代使用ParallelOldGC垃圾回收器
+
+
+
+
+
+###2.Parallel Scaveng
+
+1.   高吞吐量为目标，即减少垃圾收集时间，让用户代码获得更长的运行时间；
+
+	当应用程序运行在具有多个CPU上，对暂停时间没有特别高的要求时，即程序主要在后台进行计算，而不需要与用户进行太多交互；例如，那些执行批量处理、订单处理、工资支付、科学计算的应用程序；
+
+
+
+2. -XX:MaxGCPauseMillis 设定发生stw的最大时间
+3. -XX:GCTimeRatio 设置垃圾回收的时间占总时间的比例 1/(1+参数值)
+4. -XX:+UseAdptiveSizePolicy  JVM自适应调节策略
+
+
+
+## C.Concurrent Mark Sweep
+
+###1.特征
+
+1.Concurrent(CMS JDK1.5出现)  :指用户线程与垃圾收集线程同时执行（但不一定是并行的，可能会交替执行）
+
+2.采用标记清除算法，所以容易产生内存碎片
+
+3.与用户交互较多的场景,希望系统停顿时间最短，注重服务的响应速度；以给用户带来较好的体验；如常见WEB、B/S系统的服务器上的应用
+
+-XX:+UseConcMarkSweepGC 指定使用CMS 老生代收集器
+
+###2.过程   
+
+4.1 初始标记 stop the world  多线程标记root 对象 
+
+4.2 并发标记 不发生stop the world 应用程序继续运行  多线程标记处所有存活对象 垃圾对象,这个过程耗时较长。
+
+4.3 重新标记  stop  the world 多线程标记处并发标记过程当中后续运行过程产生的垃圾对象 主要用到三色标记里面的增量更新，进行重新标记。
+
+4.4 并发清除 多线程回收所有标记的垃圾对象  
+
+###3.缺点
+
+5.1 内存碎片 
+
+5.2 工作线程 GC线程同时运行 占用CPU资源 
+
+5.3 产生浮动垃圾  并发清除时，工作线程产生的新的垃圾，只能等待下一次回收。
+
+5.5 如果在并发标记阶段或者并发清理阶段，老年代无法满足对象存储的需要，产生FGC ，那么会产生 Concurrent Mode Failure，此时自动调用SerialOld清理垃圾。可能会产生较长的stop the world
+
+**<font color='yellow'> 所以需要预留空间   -XX:CMSInitiatingOccupancyFraction  指定预留空间比例。让在并发标记时能存储新对象</font>**
+
+
+
+
+
+##D.ParallelNew 针对新生代
+
+1.    在Server模式下，ParNew收集器是一个非常重要的收集器，因为除Serial外，目前只有它能与CMS收集器配合工作， 但在单个CPU环境中，不会比Serail收集器有更好的效果，因为存在线程交互开销。
+2.    -XX:+UseParNewGC 新生代会强制使用ParallelNew回收垃圾
+3.    指定使用CMS后会默认使用ParallelNew作为新生代垃圾回收器
+4.    -XX:ParallelGCThreads 指定ParallelNew开始回收垃圾线程的数量，默认与CPU数量相同
+
+
+
+##E.并发标记算法 三色标记
+
+###1.扫描过程
+
+1.对象的引用以及自身全都扫面完毕，标黑色。
+
+2.对象的引用及其自身扫描了，但是未扫描完毕，标灰色。
+
+3.对象的引用及其自身完全没有扫描，标白色。
+
+回收时，直接回收白色对象。
+
+
+
+### 2.浮动垃圾
+
+1.并发标记过程，并发清除过程产生的新对象，这样的对象全部标记为黑色，本轮不会回收，是浮动垃圾
+
+2.并发标记被扫描过的非垃圾对象，而之后又成为垃圾的对象。
+
+
+
+
+
+###3.漏标
+
+
+
+
+
+
+
+1.    
+
+
+
+#### G1垃圾回收器 （JDK1.8出现）:垃圾优先的垃圾回收器
+
+1. 采用标记整理法，以及复制算法
+
+2.    面向服务端应用，针对具有大内存、多处理器的机器；
+
+	最主要的应用是为需要低GC延迟，并具有大堆的应用程序提供解决方案；
+
+	   如：在堆大小约6GB或更大时，可预测的暂停时间可以低于0.5秒；
+
+3. G1独有概念
+
+	2.1 region G1把内存分为多个不能连续的region 每个region可以是空白区， eden,survivor,old,humorous,用于存放指定年代的对象，空白区可以被用于任何类型的区域
+
+	2.2 CollectedSet  可以回收垃圾的集合 保存需要进行垃圾回收的region的集合
+
+	2.3 RememberedSet:当前region用来存放别的region对于当前region引用的集合，每个region都有
+
+	2.4 -XX:+UseG1GC 采用G1垃圾回收器  -XX:+G1HeapRegionSize1M 设定region的大小
+
+4. 过程
+
+	3.1  YGC
+
+	1. 阶段1：根扫描
+		静态和本地对象被扫描
+
+	2. 阶段2：更新RS
+		处理dirty card队列更新RS
+
+	3. 阶段3：处理RS
+		检测从年轻代指向年老代的对象
+
+	4. 阶段4：对象拷贝
+		拷贝存活的对象到survivor/old区域
+
+	5. 阶段5：处理引用队列
+		软引用，弱引用，虚引用处理 
+
+		
+
+		
+
+	 3.2  MIXGC
+
+	1. 初始标记，与 cms一样，多线程并发标记Root 对象 STW
+
+	2. 并发标记 与 cms一样 不发生STW ,多线程并发标记有用对象，垃圾对象
+
+	3. 重新标记 与 cms一样发生STW，多线程并发标记未完成的标记
+
+	4. 并发清除 与 cms一样，多线程 复制存活对象，清除垃圾对象
+
+		
+
+	3.3 FGC
+
+	 当G1 MIXGC失败后，那么久采用SerialNo进行FGC
+
+
+
+
+
+#### CMS与G1对于三色标记法问题采用的解决方案
+
+1. CMS,G1都采用三色标记算法，来进行多次标记的 黑色（自身，自身属性完全被扫描的）白色（未被扫描）  灰色（自身扫描完成，自身属性未被扫描）
+
+2. 三色标记算法，会产生一个问题，就是白色标记对象，有可能在工作线程执行过程，未被扫描到，但是却被别的存活对象引用到。
+
+3. CMS这种采用增量算法，就是对于所有黑色对象进行重新扫描,再次标记.
+
+4. G1采用STAB 将所有白色标记对象存在栈中，重新标记过程，再次扫描标记所有白色对象 
+
+	
+
+ 
+
+
+
+
+
+##  8.排查GC问题,优化JVM
+
+#### 8.1 JVM常用启动参数
+
+ -Xms 最小内存
+
+-Xmx 最大内存
+
+-Xmn 年轻代大小
+
+
+
+-XX:+PrintGCDetails
+
+-XX:+PrintGCTimeStamps
+
+-XX:+PrintGCCauses
+
+
+
+-XX:+PrintFlagsInitial  默认参数值
+
+-XX:+PrintFlagsFinal 最终参数值
+
+
+
+
+
+
+
+ -Xloggc:/opt/xxx/logs/xxx-xxx-gc-%t.log  指定日志文件位置名称
+
+-XX:+UseGCLogFileRotation  开始日志循环记录 
+
+-XX:NumberOfGCLogFiles=5  设定GC日志的总量
+
+-XX:GCLogFileSize=20M  设定单个GC日志大小
+
+
+
+#### 8.2 JVM问题排查命令
+
+1. linux  top   查看所有进程资源消耗   -p [pid] 查看指定进程情况   H查看 进程内线程情况
+
+2. jdk  jstack [pid]  查看指定java 进程的线程执行情况  tid java线程的threadId  nid 内核线程Id prio java thread的优先级   os_prio 内核线程的优先级
+
+3. jinfo  [pid]   查看java进程 JVM的参数配置
+
+	
+
+4. jstat -gc [pid]  [1000]ms  每个1000毫秒动态展示GC使用情况
+
+	S0C：第一个幸存区的大小
+	S1C：第二个幸存区的大小
+	S0U：第一个幸存区的使用大小
+	S1U：第二个幸存区的使用大小
+	EC：伊甸园区的大小
+	EU：伊甸园区的使用大小
+	OC：老年代大小
+	OU：老年代使用大小
+	MC：方法区大小
+	MU：方法区使用大小
+	CCSC:压缩类空间大小
+	CCSU:压缩类空间使用大小
+	YGC：年轻代垃圾回收次数
+	YGCT：年轻代垃圾回收消耗时间
+	FGC：老年代垃圾回收次数
+	FGCT：老年代垃圾回收消耗时间
+	GCT：垃圾回收消耗总时间
+
+5. jmap -histo  [pid]  统计该进程所对象的大小
+
+6. jmap -dump:format=b,file=[]  [pid]
+
+7. jmap -heap [pid]  查看进程堆内存的大小
+
+8.  -XX:+HeapDumpOnOutOfMemoryError  进程Dump时，自动生成一个Dump文件,不指定位置的话那么会存放在classPath的目录下
+
+9.  jhat -J-mx100M  [dump文件名]  会启动一个http服务 访问他可以查询dump时的JVM内存情况,可以执行OQL语句 来查询具体对象的数量及详细信息.
+
+10. jconsole/jvisualvm 远程连接解决问题,前提设置通过JMX协议，需要监控的进程启动参数设置如下
+
+	```shell
+	java 
+	-Djava.rmi.server.hostname=192.168.147.129
+	-Dcom.sun.management.jmxremote 
+	-Dcom.sun.management.jmxremote.port=11111 
+	-Dcom.sun.management.jmxremote.authenticate=false 
+	-Dcom.sun.management.jmxremote.ssl=false 
+	```
+
+
+
+11. arthas在线排查
+
+	1. jvm 查看进程 JVM相关信息
+	2. thread 显示该进程内相关线程信息
+	3. dashboard  观察系统相关情况
+	4. heapdump 导出进程堆dump文件，之后使用jhat 命令可以进行分析
+	5. jad 反编译类文件
+	6. redefine  [class文件] 项目热部署 有条件限制 只能改方法实现  不能改方法名
+	7. sc  [类名] 查找类文件
+	8. watch [方法名]  -b -s "{params,returnObject}"  监控方法 执行参数，返回对象
+
+	
+
+	
+
+	
+
+	
+
+	
+
+
+
+
+
+
+
+
+
+
+
+
+
+​        
+
+ 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+​     
+
+  
+
+​      
+
+​    
+
+
+
+
+
+
+
+
+
+​    
+
+
+
